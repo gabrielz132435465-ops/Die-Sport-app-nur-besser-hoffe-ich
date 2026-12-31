@@ -1,62 +1,18 @@
-name: BERGFORM Android APK
-
-on:
-  workflow_dispatch:
-  push:
-    branches:
-      - main
-      - master
-
-permissions:
-  contents: read
-
-jobs:
-  build:
-    runs-on: ubuntu-latest
-
-    steps:
-      - name: Quellcode auschecken
-        uses: actions/checkout@v4
-
-      - name: Java 17 einrichten
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-
-      - name: Android SDK vorbereiten
+      - name: Projektstruktur finden
+        id: project
+        shell: bash
         run: |
-          echo "ANDROID_HOME=$ANDROID_HOME"
-          echo "$ANDROID_HOME/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
-          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          echo "Suche Android-Projekt..."
+          find . -maxdepth 5 \( -name "settings.gradle" -o -name "settings.gradle.kts" \) -not -path "*/.gradle/*"
 
-      - name: Android SDK 36 installieren
-        run: |
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses || true
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
-            "platform-tools" \
-            "platforms;android-36" \
-            "build-tools;36.0.0"
+          PROJECT_FILE=$(find . -maxdepth 5 \( -name "settings.gradle" -o -name "settings.gradle.kts" \) -not -path "*/.gradle/*" | head -n 1)
 
-      - name: Gradle 8.13 einrichten
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.13'
+          if [ -z "$PROJECT_FILE" ]; then
+            echo "Keine settings.gradle gefunden!"
+            find . -maxdepth 4 -type f
+            exit 1
+          fi
 
-      - name: Projektstruktur prüfen
-        run: |
-          test -f settings.gradle.kts
-          test -f app/build.gradle.kts
-          echo "BERGFORM-Projekt gefunden."
-
-      - name: Tests und APK erstellen
-        run: |
-          gradle --no-daemon clean testDebugUnitTest lintDebug assembleDebug
-
-      - name: APK hochladen
-        uses: actions/upload-artifact@v4
-        with:
-          name: BERGFORM-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
-          retention-days: 14
+          PROJECT_DIR=$(dirname "$PROJECT_FILE")
+          echo "dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
+          echo "Projekt gefunden: $PROJECT_DIR"
