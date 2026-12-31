@@ -5,7 +5,6 @@ on:
   push:
     branches:
       - main
-      - master
 
 permissions:
   contents: read
@@ -24,84 +23,42 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Android SDK vorbereiten
-        shell: bash
-        run: |
-          echo "Android SDK: $ANDROID_HOME"
-
-          SDKMANAGER=""
-          for candidate in "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager; do
-            if [ -x "$candidate" ]; then
-              SDKMANAGER="$candidate"
-              break
-            fi
-          done
-
-          if [ -z "$SDKMANAGER" ]; then
-            echo "FEHLER: sdkmanager wurde nicht gefunden!"
-            find "$ANDROID_HOME/cmdline-tools" -name sdkmanager
-            exit 1
-          fi
-
-          echo "Gefunden: $SDKMANAGER"
-          echo "SDKMANAGER_PATH=$SDKMANAGER" >> "$GITHUB_ENV"
-          echo "$(dirname "$SDKMANAGER")" >> "$GITHUB_PATH"
+      - name: Android SDK einrichten
+        uses: android-actions/setup-android@v4
+        with:
+          packages: ''
 
       - name: Android SDK 36 installieren
-        shell: bash
         run: |
-          set +o pipefail
-          yes | "$SDKMANAGER_PATH" --sdk_root="$ANDROID_HOME" --licenses
-          set -o pipefail
-
-          "$SDKMANAGER_PATH" --sdk_root="$ANDROID_HOME" \
-            "platform-tools" \
-            "platforms;android-36" \
-            "build-tools;36.0.0"
+          sdkmanager "platforms;android-36" "build-tools;36.0.0" "platform-tools"
 
       - name: Gradle 8.13 einrichten
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.13'
 
-      - name: Gradle-Version prüfen
-        run: gradle --version
-
-      - name: Android-Projekt automatisch finden
+      - name: Projektordner finden
         id: project
         shell: bash
         run: |
-          PROJECT_FILE=$(find . -type f \
-            \( -name "settings.gradle" -o -name "settings.gradle.kts" \) \
-            -not -path "*/.gradle/*" \
-            -not -path "*/build/*" | sort | head -n 1)
-
-          if [ -z "$PROJECT_FILE" ]; then
-            echo "FEHLER: Kein Android-Projekt gefunden!"
-            find . -maxdepth 5 -type f
+          if [ -f "./BERGFORM/settings.gradle.kts" ] || [ -f "./BERGFORM/settings.gradle" ]; then
+            echo "dir=./BERGFORM" >> "$GITHUB_OUTPUT"
+          elif [ -f "./settings.gradle.kts" ] || [ -f "./settings.gradle" ]; then
+            echo "dir=." >> "$GITHUB_OUTPUT"
+          else
+            echo "Gradle-Projekt nicht gefunden!"
+            find . -maxdepth 4 -type f
             exit 1
           fi
 
-          PROJECT_DIR=$(dirname "$PROJECT_FILE")
-
-          if [ ! -f "$PROJECT_DIR/app/build.gradle.kts" ] && \
-             [ ! -f "$PROJECT_DIR/app/build.gradle" ]; then
-            echo "FEHLER: Android-App-Modul fehlt!"
-            exit 1
-          fi
-
-          echo "dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
-          echo "Projekt gefunden: $PROJECT_DIR"
-
-      - name: BERGFORM testen und APK bauen
+      - name: Android-Projekt bauen und testen
         working-directory: ${{ steps.project.outputs.dir }}
-        run: |
-          gradle --no-daemon clean testDebugUnitTest lintDebug assembleDebug
+        run: gradle --no-daemon clean testDebugUnitTest lintDebug assembleDebug
 
       - name: APK hochladen
         uses: actions/upload-artifact@v4
         with:
-          name: BERGFORM-debug-apk
+          name: BERGFORM-debug-APK
           path: ${{ steps.project.outputs.dir }}/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 14
